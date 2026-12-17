@@ -1,43 +1,57 @@
-# Đặc tả chức năng PawCare - Hackathon 01
+# Đặc tả nghiệp vụ PawCare
 
-Nền: TODAY = 2026-12-20. Giá SMALL 200.000, LARGE 250.000 VND/đêm. Sức chứa tối đa 4 đơn BOOKED cho mỗi cặp (ngày nhận, loại chuồng); SMALL và LARGE đếm riêng. Lỗi trả `{ "error": "..." }`.
+## Phạm vi
+Hoàn thành các mục 4.1, 4.2 và 4.3 trong đề Hackathon 01 trên backend, MySQL/JPA và React. Giữ nguyên luồng tạo đơn, danh sách và lọc trạng thái đã có.
 
-## 1. API
-| Method | Đường dẫn | Đầu vào | Thành công |
-|---|---|---|---|
-| GET | /api/stays | query `status`, `petName` (tuỳ chọn) | 200 `{ stays }` theo id tăng |
-| POST | /api/stays/{id}/cancel | không | 200 `{ stay }` |
-| POST | /api/stays/{id}/reschedule | `{ newDate }` | 200 `{ stay, fee, history }` |
-| GET | /api/stays/{id}/reschedules | không | 200 `{ history }` |
-| POST | /api/stays/{id}/complete | `{ loyaltyCode }` (tuỳ chọn) | 200 `{ stay }` |
-| GET | /api/reports/daily | query `date=YYYY-MM-DD` | 200 báo cáo |
+## Quy ước chung
+- TODAY lấy từ `PAWCARE_TODAY`, mặc định `2026-12-20`; không dùng ngày hệ điều hành.
+- SMALL: 200.000 VND/đêm; LARGE: 250.000 VND/đêm.
+- Sức chứa tối đa 4 đơn BOOKED cho mỗi ngày nhận và từng loại chuồng riêng biệt.
+- Tiền VND là số nguyên.
+- Lỗi trả `{ "error": "..." }`: 400 dữ liệu sai, 404 không tìm thấy, 409 sai trạng thái/quy tắc.
+- Không sửa `database/init.sql`, `.env` hoặc `sample-agent.diff`.
 
-## 2. Lọc và huỷ (4.1)
-- `petName`: cắt khoảng trắng hai đầu, so khớp chứa chuỗi, không phân biệt hoa thường; rỗng hoặc toàn khoảng trắng thì không lọc. Dùng chung được với `status`.
-- `status`: rỗng thì không lọc; khác BOOKED/CANCELLED/COMPLETED thì 400.
-- Huỷ: không tồn tại 404; không phải BOOKED 409; còn lại đổi sang CANCELLED, giữ dòng dữ liệu.
+## 4.1. Lọc tên và huỷ đơn
+- GET `/api/stays?petName=` lọc gần đúng, bỏ khoảng trắng hai đầu, không phân biệt hoa/thường.
+- Có thể kết hợp `petName` và `status`.
+- Status không hợp lệ trả 400, không để enum gây 500.
+- POST `/api/stays/{id}/cancel`: chỉ BOOKED; CANCELLED/COMPLETED trả 409; ID không tồn tại trả 404.
+- Huỷ chỉ đổi status thành CANCELLED; giữ nguyên dòng MySQL; trả đơn cập nhật.
+- UI có ô lọc tên, lọc status và nút Huỷ chỉ bật với BOOKED.
 
-## 3. Đổi ngày nhận chuồng (4.2)
-Thứ tự kiểm tra: (1) đơn tồn tại, 404; (2) status BOOKED, 409; (3) newDate hợp lệ: đúng YYYY-MM-DD, ngày có thật, không trước TODAY, khác ngày nhận hiện tại, sai thì 400; (4) rescheduleCount < 2, 409; (5) daysBefore >= 0, 409; (6) ngày mới chưa đủ 4 đơn BOOKED cùng loại chuồng, 409.
-- daysBefore = số ngày từ TODAY đến ngày nhận CŨ.
-- Phí: daysBefore >= 3 thì 0; 1 hoặc 2 thì 15% totalPrice; 0 thì 30% totalPrice (số nguyên).
-- Thành công: cập nhật checkInDate, rescheduleCount + 1, totalFee += phí; ghi một dòng vào bảng `reschedule_logs` (stay_id, old_date, new_date, days_before, fee, performed_date = TODAY).
-- Phần tử history: id, stayId, oldDate, newDate, daysBefore, fee, performedDate; sắp theo id tăng.
+## 4.2. Đổi lịch và lịch sử
+- PUT `/api/stays/{id}/reschedule`, body `{ "newDate": "YYYY-MM-DD" }`.
+- Chỉ BOOKED; sai trạng thái 409; không tồn tại 404.
+- Ngày mới phải đúng định dạng và là ngày lịch hợp lệ; sai 400. Ngày mới không trước TODAY và phải khác ngày hiện tại.
+- Tối đa 2 lần đổi; lần thứ 3 trả 409.
+- Nếu ngày nhận chuồng cũ đã qua TODAY thì trả 409.
+- Sức chứa ngày mới đếm BOOKED theo cả ngày và kennelType; đủ 4 trả 409.
+- Số ngày báo trước = số ngày từ TODAY đến ngày nhận chuồng cũ.
+  - >= 3 ngày: phí 0.
+  - 1–2 ngày: 15% totalPrice, làm tròn đến đồng.
+  - 0 ngày: 30% totalPrice, làm tròn đến đồng.
+  - < 0: không cho đổi, 409.
+- Thành công: cập nhật checkInDate, tăng rescheduleCount, cộng totalFee; lưu oldDate, newDate, daysNotice, fee, createdAt vào `reschedule_logs`.
+- Response gồm `stay`, `fee`, `history`.
+- GET `/api/stays/{id}/history` trả lịch sử đã lưu.
+- UI có nút Đổi ngày và xem lịch sử; tải lại trang vẫn còn lịch sử.
 
-## 4. Hoàn tất và báo cáo (4.3)
-Thứ tự kiểm tra hoàn tất: 404; status BOOKED (409); checkInDate <= TODAY (409); loyaltyCode (400).
-- loyaltyCode vắng/null/rỗng: discount 0. Đúng chữ `PAW10`: nights >= 2 thì giảm min(10% totalPrice, 100.000); nights = 1 thì 400. Giá trị khác: 400.
-- finalAmount = totalPrice + totalFee - discount; completedDate = TODAY; status COMPLETED.
-- Báo cáo ngày D (thiếu hoặc sai ngày: 400):
-  - capacity: mỗi loại chuồng có `booked` (đơn BOOKED có checkInDate = D) và `available` = 4 - booked.
-  - revenue: đơn COMPLETED có completedDate = D: `completedCount`, `totalPrice`, `totalFee`, `totalDiscount`, `totalFinalAmount`.
+## 4.3. Hoàn tất và báo cáo
+- POST `/api/stays/{id}/complete`, body có thể chứa `loyaltyCode`.
+- Chỉ BOOKED và checkInDate <= TODAY; sai trạng thái hoặc chưa đến ngày trả 409; không tồn tại 404.
+- Không nhập mã: discount = 0.
+- PAW10 chỉ hợp lệ với đơn từ 2 đêm; giảm 10% totalPrice, làm tròn đến đồng, tối đa 100.000 VND.
+- Mã khác hoặc PAW10 cho đơn 1 đêm trả 400.
+- finalAmount = totalPrice + totalFee - discount.
+- Lưu discount, finalAmount, status COMPLETED, completedDate = TODAY.
+- GET `/api/reports/daily?date=YYYY-MM-DD`: thiếu/sai ngày trả 400.
+- Báo cáo công suất BOOKED theo ngày D, tách SMALL/LARGE, số chỗ còn trống trên 4.
+- Báo cáo doanh thu các đơn COMPLETED có completedDate = D: số đơn, tổng totalPrice, totalFee, discount, finalAmount.
+- UI hiển thị báo cáo theo ngày.
 
-## 5. Trường hợp biên
-- id trong đường dẫn không phải số: 400. Body thiếu hoặc JSON hỏng: 400.
-- newDate null, rỗng, sai định dạng, hoặc "2026-02-31": 400.
-- Đơn nhận đúng TODAY vẫn đổi được (phí 30%) nếu ngày mới còn chỗ.
-- Sau COMPLETED: đổi lịch và huỷ đều 409.
-- Báo cáo ngày không có dữ liệu: các số bằng 0, không lỗi.
-
-## 6. Không làm
-Đăng nhập/phân quyền, xoá cứng đơn, sửa số đêm hoặc loại chuồng, hoàn tiền khi huỷ, phân trang, mã ưu đãi khác PAW10, múi giờ, sửa init.sql, thêm thư viện.
+## API được bổ sung
+- `POST /api/stays/{id}/cancel`
+- `PUT /api/stays/{id}/reschedule`
+- `GET /api/stays/{id}/history`
+- `POST /api/stays/{id}/complete`
+- `GET /api/reports/daily?date=...`

@@ -1,13 +1,14 @@
-# Kế hoạch thực hiện
+# Kế hoạch triển khai và kiểm chứng
 
-| Bước | Việc | Cách kiểm | Commit |
+| Bước | Phạm vi | Tệp chính | Kiểm chứng bắt buộc |
 |---|---|---|---|
-| 1 | 4.1 backend: lọc petName, status sai trả 400, huỷ đơn | curl: " milo ", UNKNOWN, huỷ 200/409/404; SELECT vẫn còn dòng | |
-| 2 | 4.1 giao diện: ô tên, nút Huỷ | Thao tác trên trình duyệt, tải lại trang; npm run build | Có |
-| 3 | 4.2 dữ liệu: entity RescheduleLog và repository | Khởi động lại backend, bảng reschedule_logs tự xuất hiện | |
-| 4 | 4.2 service và endpoint đổi lịch, lịch sử | Ca phí 0/15/30, quá 2 lần, đủ chỗ, ngày sai, đã qua, sai trạng thái, 404 | |
-| 5 | 4.2 giao diện: Đổi ngày, xem lịch sử | Đổi ngày, tải lại trang, lịch sử vẫn còn | Có |
-| 6 | 4.3 backend: hoàn tất đơn | PAW10, trần 100.000, không mã, mã sai, chưa tới ngày, đổi/huỷ sau COMPLETED | |
-| 7 | 4.3 backend: báo cáo theo ngày | Công suất và 4 số tiền khớp tính tay; thiếu ngày 400 | |
-| 8 | 4.3 giao diện: nút Hoàn tất, báo cáo | Thao tác trình duyệt; npm run build | Có |
-| 9 | Dọn: git diff --stat, git status, build, push | Không có .env, build, node_modules | Có |
+| 1 | Lọc tên, validate status, huỷ đơn | StayController, StayService, StayRepository | lọc ` milo `; kết hợp status; UNKNOWN trả 400; huỷ BOOKED; huỷ lại 409; ID lạ 404 |
+| 2 | Đổi lịch, phí và lịch sử | StayService, StayRepository, RescheduleLog, RescheduleLogRepository, DTO, controller | phí 0/15%/30%; quá 2 lần 409; ngày không hợp lệ 400; đầy chuồng 409; lịch sử còn sau tải lại |
+| 3 | Hoàn tất và báo cáo | CompleteStayRequest, StayService, ReportController, StayController | PAW10; cap 100.000; không mã; mã sai; đơn 1 đêm; chưa đến ngày; báo cáo ngày; thiếu ngày 400 |
+| 4 | Giao diện | App.jsx, staysApi.js, styles.css | thao tác đủ 4.1–4.3; refresh và tải lại trang; không có lỗi Console |
+| 5 | Bàn giao | submission.md | ghi kết quả chạy thật, git log, diff --stat, git status và build |
+
+## Nguyên tắc
+- Không ghi PASS trước khi chạy lệnh/thao tác tương ứng.
+- Không sửa init.sql, .env, sample-agent.diff.
+- Không commit tự động.
