@@ -9,9 +9,11 @@ import com.pawcare.repository.StayRepository;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StayService {
@@ -42,13 +44,54 @@ public class StayService {
     }
   }
 
-  public List<Stay> listStays(String statusFilter) {
-    List<Stay> stays = stayRepository.findAllByOrderByIdAsc();
-    if (statusFilter != null && !statusFilter.isEmpty()) {
-      StayStatus targetStatus = StayStatus.valueOf(statusFilter);
-      stays = stays.stream().filter(stay -> stay.getStatus() == targetStatus).toList();
+  /**
+   * Lọc danh sách đơn lưu trú theo trạng thái và tên thú cưng, sắp xếp theo id tăng dần.
+   */
+  public List<Stay> listStays(String statusFilter, String petNameFilter) {
+    StayStatus targetStatus = parseStatusFilter(statusFilter);
+    String normalizedPetName = normalizePetNameFilter(petNameFilter);
+
+    return stayRepository.findAllByOrderByIdAsc().stream()
+        .filter(stay -> targetStatus == null || stay.getStatus() == targetStatus)
+        .filter(stay -> normalizedPetName == null
+            || (stay.getPetName() != null
+                && stay.getPetName().toLowerCase(Locale.ROOT).contains(normalizedPetName)))
+        .toList();
+  }
+
+  private StayStatus parseStatusFilter(String statusFilter) {
+    if (statusFilter == null || statusFilter.isEmpty()) {
+      return null;
     }
-    return stays;
+    try {
+      return StayStatus.valueOf(statusFilter);
+    } catch (IllegalArgumentException ex) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "Trạng thái không hợp lệ, chỉ chấp nhận BOOKED, CANCELLED hoặc COMPLETED");
+    }
+  }
+
+  private String normalizePetNameFilter(String petNameFilter) {
+    if (petNameFilter == null) {
+      return null;
+    }
+    String trimmed = petNameFilter.strip();
+    return trimmed.isEmpty() ? null : trimmed.toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Huỷ đơn lưu trú đang ở trạng thái BOOKED bằng cách đổi trạng thái sang CANCELLED và giữ nguyên bản ghi.
+   */
+  @Transactional
+  public Stay cancelStay(Long stayId) {
+    Stay stay = stayRepository.findById(stayId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn lưu trú"));
+    if (stay.getStatus() != StayStatus.BOOKED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Chỉ có thể huỷ đơn đang ở trạng thái BOOKED");
+    }
+    stay.setStatus(StayStatus.CANCELLED);
+    return stayRepository.save(stay);
   }
 
   public Stay createStay(CreateStayRequest request) {
